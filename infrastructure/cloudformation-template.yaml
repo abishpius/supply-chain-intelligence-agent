@@ -1,0 +1,575 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Supply Chain Intelligence Agent - AWS Infrastructure'
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: 'supply-chain-intelligence'
+    Description: 'Name of the project'
+  
+  Environment:
+    Type: String
+    Default: 'dev'
+    AllowedValues: ['dev', 'staging', 'prod']
+    Description: 'Environment name'
+  
+  OpenWeatherAPIKey:
+    Type: String
+    NoEcho: true
+    Default: 'demo_key'
+    Description: 'OpenWeatherMap API Key (optional for demo)'
+  
+  NewsAPIKey:
+    Type: String
+    NoEcho: true
+    Default: 'demo_key'
+    Description: 'News API Key (optional for demo)'
+  
+  AlphaVantageAPIKey:
+    Type: String
+    NoEcho: true
+    Default: 'demo_key'
+    Description: 'Alpha Vantage API Key (optional for demo)'
+
+Resources:
+  # S3 Bucket for data storage
+  SupplyChainDataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${ProjectName}-data-${Environment}-${AWS::AccountId}'
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteOldAnalyses
+            Status: Enabled
+            ExpirationInDays: 90
+            Prefix: 'analyses/'
+  
+  # IAM Role for Lambda function
+  SupplyChainLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-lambda-role-${Environment}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: SupplyChainPermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: 
+                  - !Sub 'arn:aws:bedrock:${AWS::Region}::foundation-model/anthropic.claude-3-sonnet-20240229-v1:0'
+                  - !Sub 'arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.nova-*'
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt SupplyChainDataBucket.Arn
+                  - !Sub '${SupplyChainDataBucket.Arn}/*'
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:*'
+  
+  # Lambda Layer for dependencies
+  SupplyChainDependenciesLayer:
+    Type: AWS::Lambda::LayerVersion
+    Properties:
+      LayerName: !Sub '${ProjectName}-dependencies-${Environment}'
+      Description: 'Dependencies for Supply Chain Intelligence Agent'
+      Content:
+        S3Bucket: !Ref SupplyChainDataBucket
+        S3Key: 'layers/dependencies.zip'
+      CompatibleRuntimes:
+        - python3.9
+        - python3.10
+        - python3.11
+  
+  # Main Lambda function
+  SupplyChainLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-agent-${Environment}'
+      Runtime: python3.11
+      Handler: supply_chain_handler.lambda_handler
+      Role: !GetAtt SupplyChainLambdaRole.Arn
+      Code:
+        S3Bucket: !Ref SupplyChainDataBucket
+        S3Key: 'lambda/function.zip'
+      Layers:
+        - !Ref SupplyChainDependenciesLayer
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: !Ref SupplyChainDataBucket
+          OPENWEATHER_API_KEY: !Ref OpenWeatherAPIKey
+          NEWS_API_KEY: !Ref NewsAPIKey
+          ALPHA_VANTAGE_API_KEY: !Ref AlphaVantageAPIKey
+          ENVIRONMENT: !Ref Environment
+      Timeout: 300
+      MemorySize: 1024
+      ReservedConcurrencyLimit: 10
+  
+  # Bedrock Agent Lambda function
+  BedrockAgentLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-bedrock-agent-${Environment}'
+      Runtime: python3.11
+      Handler: supply_chain_handler.bedrock_agent_handler
+      Role: !GetAtt SupplyChainLambdaRole.Arn
+      Code:
+        S3Bucket: !Ref SupplyChainDataBucket
+        S3Key: 'lambda/function.zip'
+      Layers:
+        - !Ref SupplyChainDependenciesLayer
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: !Ref SupplyChainDataBucket
+          OPENWEATHER_API_KEY: !Ref OpenWeatherAPIKey
+          NEWS_API_KEY: !Ref NewsAPIKey
+          ALPHA_VANTAGE_API_KEY: !Ref AlphaVantageAPIKey
+          ENVIRONMENT: !Ref Environment
+      Timeout: 300
+      MemorySize: 1024
+  
+  # Dashboard API Lambda function
+  DashboardAPILambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-dashboard-api-${Environment}'
+      Runtime: python3.11
+      Handler: dashboard_api.lambda_handler
+      Role: !GetAtt SupplyChainLambdaRole.Arn
+      Code:
+        S3Bucket: !Ref SupplyChainDataBucket
+        S3Key: 'lambda/function.zip'
+      Layers:
+        - !Ref SupplyChainDependenciesLayer
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: !Ref SupplyChainDataBucket
+          OPENWEATHER_API_KEY: !Ref OpenWeatherAPIKey
+          NEWS_API_KEY: !Ref NewsAPIKey
+          ALPHA_VANTAGE_API_KEY: !Ref AlphaVantageAPIKey
+          ENVIRONMENT: !Ref Environment
+      Timeout: 30
+      MemorySize: 512
+  
+  # API Gateway for REST API
+  SupplyChainAPI:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: !Sub '${ProjectName}-api-${Environment}'
+      Description: 'Supply Chain Intelligence Agent API'
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+  
+  # API Gateway Resources
+  SupplyChainAPIResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ParentId: !GetAtt SupplyChainAPI.RootResourceId
+      PathPart: 'supply-chain'
+  
+  DashboardAPIResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ParentId: !GetAtt SupplyChainAPI.RootResourceId
+      PathPart: 'dashboard'
+  
+  DashboardDataResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ParentId: !Ref DashboardAPIResource
+      PathPart: 'data'
+  
+  DashboardSuppliersResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ParentId: !Ref DashboardAPIResource
+      PathPart: 'suppliers'
+  
+  DashboardLocationsResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ParentId: !Ref DashboardAPIResource
+      PathPart: 'locations'
+  
+  DashboardHealthResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ParentId: !Ref DashboardAPIResource
+      PathPart: 'health'
+  
+  # API Gateway Method
+  SupplyChainAPIMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ResourceId: !Ref SupplyChainAPIResource
+      HttpMethod: POST
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${SupplyChainLambdaFunction.Arn}/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseModels:
+            application/json: Empty
+          ResponseHeaders:
+            Access-Control-Allow-Origin: true
+        - StatusCode: 400
+          ResponseModels:
+            application/json: Empty
+        - StatusCode: 500
+          ResponseModels:
+            application/json: Empty
+  
+  # CORS Options Method
+  SupplyChainAPIOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ResourceId: !Ref SupplyChainAPIResource
+      HttpMethod: OPTIONS
+      AuthorizationType: NONE
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'POST,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+            ResponseTemplates:
+              application/json: ''
+        PassthroughBehavior: WHEN_NO_MATCH
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseModels:
+            application/json: Empty
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: false
+            method.response.header.Access-Control-Allow-Methods: false
+            method.response.header.Access-Control-Allow-Origin: false
+  
+  # API Gateway Deployment
+  SupplyChainAPIDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn:
+      - SupplyChainAPIMethod
+      - SupplyChainAPIOptionsMethod
+      - DashboardDataMethod
+      - DashboardSuppliersMethod
+      - DashboardLocationsMethod
+      - DashboardHealthMethod
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      StageName: !Ref Environment
+  
+  # Dashboard API Methods
+  DashboardDataMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ResourceId: !Ref DashboardDataResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${DashboardAPILambdaFunction.Arn}/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseHeaders:
+            Access-Control-Allow-Origin: true
+  
+  DashboardSuppliersMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ResourceId: !Ref DashboardSuppliersResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${DashboardAPILambdaFunction.Arn}/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseHeaders:
+            Access-Control-Allow-Origin: true
+  
+  DashboardLocationsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ResourceId: !Ref DashboardLocationsResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${DashboardAPILambdaFunction.Arn}/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseHeaders:
+            Access-Control-Allow-Origin: true
+  
+  DashboardHealthMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref SupplyChainAPI
+      ResourceId: !Ref DashboardHealthResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${DashboardAPILambdaFunction.Arn}/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseHeaders:
+            Access-Control-Allow-Origin: true
+  
+  # S3 Bucket for Dashboard Hosting
+  DashboardHostingBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${ProjectName}-dashboard-${Environment}-${AWS::AccountId}'
+      WebsiteConfiguration:
+        IndexDocument: index.html
+        ErrorDocument: index.html
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+  
+  # S3 Bucket Policy for Dashboard
+  DashboardBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DashboardHostingBucket
+      PolicyDocument:
+        Statement:
+          - Sid: PublicReadGetObject
+            Effect: Allow
+            Principal: '*'
+            Action: s3:GetObject
+            Resource: !Sub '${DashboardHostingBucket.Arn}/*'
+  
+  # CloudFront Distribution for Dashboard
+  DashboardCloudFrontDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Origins:
+          - DomainName: !GetAtt DashboardHostingBucket.RegionalDomainName
+            Id: S3Origin
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        Enabled: true
+        DefaultRootObject: index.html
+        DefaultCacheBehavior:
+          TargetOriginId: S3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          CachedMethods:
+            - GET
+            - HEAD
+          ForwardedValues:
+            QueryString: false
+            Cookies:
+              Forward: none
+          Compress: true
+        CustomErrorResponses:
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+        PriceClass: PriceClass_100
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+  
+  # Lambda Permissions for API Gateway
+  SupplyChainLambdaAPIPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref SupplyChainLambdaFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${SupplyChainAPI}/*/*'
+  
+  DashboardLambdaAPIPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref DashboardAPILambdaFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${SupplyChainAPI}/*/*'
+  
+  # EventBridge Rule for scheduled analysis
+  SupplyChainScheduleRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub '${ProjectName}-schedule-${Environment}'
+      Description: 'Trigger supply chain analysis every 4 hours'
+      ScheduleExpression: 'rate(4 hours)'
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt SupplyChainLambdaFunction.Arn
+          Id: 'SupplyChainScheduledAnalysis'
+          Input: !Sub |
+            {
+              "request_type": "analyze",
+              "locations": ["Shanghai", "Rotterdam", "Los Angeles"],
+              "scheduled": true,
+              "timestamp": "${AWS::StackName}"
+            }
+  
+  # Lambda Permission for EventBridge
+  SupplyChainLambdaSchedulePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref SupplyChainLambdaFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt SupplyChainScheduleRule.Arn
+  
+  # CloudWatch Dashboard
+  SupplyChainDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub '${ProjectName}-dashboard-${Environment}'
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [ "AWS/Lambda", "Invocations", "FunctionName", "${SupplyChainLambdaFunction}" ],
+                  [ ".", "Errors", ".", "." ],
+                  [ ".", "Duration", ".", "." ]
+                ],
+                "period": 300,
+                "stat": "Sum",
+                "region": "${AWS::Region}",
+                "title": "Lambda Function Metrics"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12,
+              "y": 0,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [ "AWS/ApiGateway", "Count", "ApiName", "${SupplyChainAPI}" ],
+                  [ ".", "4XXError", ".", "." ],
+                  [ ".", "5XXError", ".", "." ]
+                ],
+                "period": 300,
+                "stat": "Sum",
+                "region": "${AWS::Region}",
+                "title": "API Gateway Metrics"
+              }
+            }
+          ]
+        }
+
+Outputs:
+  APIEndpoint:
+    Description: 'API Gateway endpoint URL'
+    Value: !Sub 'https://${SupplyChainAPI}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/supply-chain'
+    Export:
+      Name: !Sub '${AWS::StackName}-APIEndpoint'
+  
+  DashboardAPIEndpoint:
+    Description: 'Dashboard API endpoint URL'
+    Value: !Sub 'https://${SupplyChainAPI}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/dashboard'
+    Export:
+      Name: !Sub '${AWS::StackName}-DashboardAPIEndpoint'
+  
+  DashboardURL:
+    Description: 'Supply Chain Intelligence Dashboard URL'
+    Value: !Sub 'https://${DashboardCloudFrontDistribution.DomainName}'
+    Export:
+      Name: !Sub '${AWS::StackName}-DashboardURL'
+  
+  DashboardS3Bucket:
+    Description: 'S3 bucket for dashboard hosting'
+    Value: !Ref DashboardHostingBucket
+    Export:
+      Name: !Sub '${AWS::StackName}-DashboardBucket'
+  
+  S3BucketName:
+    Description: 'S3 bucket for data storage'
+    Value: !Ref SupplyChainDataBucket
+    Export:
+      Name: !Sub '${AWS::StackName}-S3Bucket'
+  
+  LambdaFunctionName:
+    Description: 'Lambda function name'
+    Value: !Ref SupplyChainLambdaFunction
+    Export:
+      Name: !Sub '${AWS::StackName}-LambdaFunction'
+  
+  BedrockAgentFunctionName:
+    Description: 'Bedrock Agent Lambda function name'
+    Value: !Ref BedrockAgentLambdaFunction
+    Export:
+      Name: !Sub '${AWS::StackName}-BedrockAgentFunction'
+  
+  DashboardAPIFunctionName:
+    Description: 'Dashboard API Lambda function name'
+    Value: !Ref DashboardAPILambdaFunction
+    Export:
+      Name: !Sub '${AWS::StackName}-DashboardAPIFunction'
+  
+  CloudWatchDashboardURL:
+    Description: 'CloudWatch Dashboard URL'
+    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=${ProjectName}-dashboard-${Environment}'

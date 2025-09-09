@@ -1,0 +1,188 @@
+{
+  "agentName": "SupplyChainIntelligenceAgent",
+  "description": "AI agent that monitors supply chain risks, predicts disruptions, and optimizes procurement strategies",
+  "foundationModel": "anthropic.claude-3-sonnet-20240229-v1:0",
+  "instruction": "You are a Supply Chain Intelligence Agent. Your role is to analyze supply chain data, identify risks, predict disruptions, and recommend procurement optimizations. You have access to weather data, market conditions, supplier performance metrics, and news sentiment. Always provide actionable recommendations with clear reasoning.",
+  "actionGroups": [
+    {
+      "actionGroupName": "SupplyChainAnalysis",
+      "description": "Analyze supply chain risks and provide recommendations",
+      "actionGroupExecutor": {
+        "lambda": "supply-chain-intelligence-bedrock-agent-dev"
+      },
+      "apiSchema": {
+        "payload": {
+          "openapi": "3.0.0",
+          "info": {
+            "title": "Supply Chain Intelligence API",
+            "version": "1.0.0",
+            "description": "API for supply chain risk analysis and optimization"
+          },
+          "paths": {
+            "/analyze-supply-chain": {
+              "post": {
+                "summary": "Analyze supply chain risks",
+                "description": "Perform comprehensive supply chain risk analysis",
+                "operationId": "analyzeSupplyChain",
+                "parameters": [
+                  {
+                    "name": "locations",
+                    "in": "query",
+                    "description": "Comma-separated list of supplier locations to analyze",
+                    "required": false,
+                    "schema": {
+                      "type": "string",
+                      "default": "Shanghai,Rotterdam,Los Angeles"
+                    }
+                  },
+                  {
+                    "name": "inventory",
+                    "in": "query",
+                    "description": "Current inventory levels as JSON string",
+                    "required": false,
+                    "schema": {
+                      "type": "string",
+                      "default": "{}"
+                    }
+                  },
+                  {
+                    "name": "demand_forecast",
+                    "in": "query",
+                    "description": "Demand forecast data as JSON string",
+                    "required": false,
+                    "schema": {
+                      "type": "string",
+                      "default": "{}"
+                    }
+                  }
+                ],
+                "responses": {
+                  "200": {
+                    "description": "Supply chain analysis results",
+                    "content": {
+                      "application/json": {
+                        "schema": {
+                          "type": "object",
+                          "properties": {
+                            "risk_assessment": {
+                              "type": "object"
+                            },
+                            "recommendations": {
+                              "type": "array"
+                            },
+                            "automated_actions": {
+                              "type": "array"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "/execute-actions": {
+              "post": {
+                "summary": "Execute automated procurement actions",
+                "description": "Execute recommended automated actions",
+                "operationId": "executeActions",
+                "parameters": [
+                  {
+                    "name": "recommendations",
+                    "in": "query",
+                    "description": "Recommendations to execute as JSON string",
+                    "required": true,
+                    "schema": {
+                      "type": "string"
+                    }
+                  }
+                ],
+                "responses": {
+                  "200": {
+                    "description": "Execution results",
+                    "content": {
+                      "application/json": {
+                        "schema": {
+                          "type": "object",
+                          "properties": {
+                            "execution_summary": {
+                              "type": "array"
+                            },
+                            "successful_actions": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "/get-supplier-alternatives": {
+              "post": {
+                "summary": "Get alternative suppliers",
+                "description": "Find alternative suppliers for a given category",
+                "operationId": "getSupplierAlternatives",
+                "parameters": [
+                  {
+                    "name": "supplier_id",
+                    "in": "query",
+                    "description": "Current supplier ID",
+                    "required": true,
+                    "schema": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "name": "category",
+                    "in": "query",
+                    "description": "Product category",
+                    "required": true,
+                    "schema": {
+                      "type": "string"
+                    }
+                  }
+                ],
+                "responses": {
+                  "200": {
+                    "description": "Alternative suppliers",
+                    "content": {
+                      "application/json": {
+                        "schema": {
+                          "type": "object",
+                          "properties": {
+                            "alternatives": {
+                              "type": "array"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "knowledgeBases": [],
+  "promptOverrideConfiguration": {
+    "promptConfigurations": [
+      {
+        "promptType": "PRE_PROCESSING",
+        "promptCreationMode": "OVERRIDDEN",
+        "promptState": "ENABLED",
+        "basePromptTemplate": "You are a Supply Chain Intelligence Agent. Before processing any request, consider the current context:\n\n1. Today's date and any seasonal factors\n2. Global economic conditions\n3. Recent supply chain disruptions in the news\n4. Weather patterns affecting logistics\n\nAlways provide data-driven recommendations with clear reasoning.\n\n$instruction$\n\n$agent_scratchpad$"
+      },
+      {
+        "promptType": "ORCHESTRATION",
+        "promptCreationMode": "OVERRIDDEN",
+        "promptState": "ENABLED",
+        "basePromptTemplate": "You are orchestrating supply chain intelligence analysis. Follow this process:\n\n1. Gather data from all available sources (weather, market, supplier, news)\n2. Analyze risks and identify patterns\n3. Generate actionable recommendations\n4. Prioritize actions by impact and urgency\n5. Provide clear reasoning for each recommendation\n\nAlways consider:\n- Cost implications\n- Timeline constraints\n- Risk mitigation strategies\n- Alternative options\n\n$instruction$\n\n$tools$\n\n$agent_scratchpad$"
+      }
+    ]
+  }
+}

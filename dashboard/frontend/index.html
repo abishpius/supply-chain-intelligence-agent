@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Supply Chain Intelligence Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Header -->
+        <header class="dashboard-header">
+            <div class="header-content">
+                <h1><i class="fas fa-chart-line"></i> Supply Chain Intelligence Dashboard</h1>
+                <div class="header-controls">
+                    <button id="refreshBtn" class="btn btn-primary">
+                        <i class="fas fa-sync-alt"></i> Refresh
+                    </button>
+                    <div class="last-updated">
+                        Last updated: <span id="lastUpdated">--</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Alert Banner -->
+        <div id="alertBanner" class="alert-banner hidden">
+            <div class="alert-content">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span id="alertMessage"></span>
+                <button id="dismissAlert" class="alert-dismiss">&times;</button>
+            </div>
+        </div>
+
+        <!-- Main Dashboard Grid -->
+        <main class="dashboard-main">
+            <!-- Risk Overview Cards -->
+            <section class="risk-overview">
+                <div class="card risk-card" id="overallRiskCard">
+                    <div class="card-header">
+                        <h3><i class="fas fa-shield-alt"></i> Overall Risk</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="risk-level" id="overallRiskLevel">Loading...</div>
+                        <div class="risk-trend" id="overallRiskTrend"></div>
+                    </div>
+                </div>
+
+                <div class="card risk-card" id="weatherRiskCard">
+                    <div class="card-header">
+                        <h3><i class="fas fa-cloud-rain"></i> Weather Risk</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="risk-level" id="weatherRiskLevel">Loading...</div>
+                        <div class="risk-details" id="weatherRiskDetails"></div>
+                    </div>
+                </div>
+
+                <div class="card risk-card" id="supplierRiskCard">
+                    <div class="card-header">
+                        <h3><i class="fas fa-industry"></i> Supplier Risk</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="risk-level" id="supplierRiskLevel">Loading...</div>
+                        <div class="risk-details" id="supplierRiskDetails"></div>
+                    </div>
+                </div>
+
+                <div class="card risk-card" id="marketRiskCard">
+                    <div class="card-header">
+                        <h3><i class="fas fa-chart-line"></i> Market Risk</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="risk-level" id="marketRiskLevel">Loading...</div>
+                        <div class="risk-details" id="marketRiskDetails"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Charts Section -->
+            <section class="charts-section">
+                <div class="card chart-card">
+                    <div class="card-header">
+                        <h3><i class="fas fa-chart-area"></i> Risk Trends (7 Days)</h3>
+                    </div>
+                    <div class="card-body">
+                        <canvas id="riskTrendChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="card chart-card">
+                    <div class="card-header">
+                        <h3><i class="fas fa-dollar-sign"></i> Commodity Prices</h3>
+                    </div>
+                    <div class="card-body">
+                        <canvas id="commodityChart"></canvas>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Supplier Performance -->
+            <section class="supplier-section">
+                <div class="card">
+                    <div class="card-header">
+                        <h3><i class="fas fa-users"></i> Supplier Performance</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="supplier-grid" id="supplierGrid">
+                            <!-- Supplier cards will be populated here -->
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Recent Actions & Recommendations -->
+            <section class="actions-section">
+                <div class="card">
+                    <div class="card-header">
+                        <h3><i class="fas fa-robot"></i> Recent Actions</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="actions-list" id="recentActions">
+                            <!-- Actions will be populated here -->
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3><i class="fas fa-lightbulb"></i> Recommendations</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="recommendations-list" id="recommendations">
+                            <!-- Recommendations will be populated here -->
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- News & Alerts -->
+            <section class="news-section">
+                <div class="card">
+                    <div class="card-header">
+                        <h3><i class="fas fa-newspaper"></i> Supply Chain News</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="news-sentiment" id="newsSentiment">
+                            <div class="sentiment-indicator" id="sentimentIndicator"></div>
+                            <div class="sentiment-text" id="sentimentText">Loading...</div>
+                        </div>
+                        <div class="news-list" id="newsList">
+                            <!-- News items will be populated here -->
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Geographic View -->
+            <section class="map-section">
+                <div class="card">
+                    <div class="card-header">
+                        <h3><i class="fas fa-globe"></i> Global Supply Chain Status</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="location-grid" id="locationGrid">
+                            <!-- Location status cards will be populated here -->
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Action Modal -->
+        <div id="actionModal" class="modal hidden">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3>Execute Action</h3>
+                    <button id="closeModal" class="modal-close">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <p id="actionDescription"></p>
+                    <div class="modal-actions">
+                        <button id="confirmAction" class="btn btn-primary">Execute</button>
+                        <button id="cancelAction" class="btn btn-secondary">Cancel</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="dashboard.js"></script>
+</body>
+</html>
